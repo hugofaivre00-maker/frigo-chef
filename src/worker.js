@@ -18,10 +18,11 @@ async function init(db) {
 const plus = (db, k) => db.prepare("INSERT INTO meta VALUES(?,1) ON CONFLICT(k) DO UPDATE SET n=n+1").bind(k);
 const lis = async (db, k) => (await db.prepare("SELECT n FROM meta WHERE k=?").bind(k).first("n")) || 0;
 
+const cookie = (token, url) => `frigo=${token}; Path=/; HttpOnly;${url.protocol === "https:" ? " Secure;" : ""} SameSite=Lax; Max-Age=31536000`;
 async function session(env, url, f) {
   const token = hasard(32);
   await env.DB.batch([env.DB.prepare("INSERT INTO acces VALUES(?,?,?)").bind(await sha(token), f, Date.now() + 365 * JOUR), env.DB.prepare("DELETE FROM acces WHERE exp<?").bind(Date.now())]);
-  return json({ ok: true }, 200, { "set-cookie": `frigo=${token}; Path=/; HttpOnly;${url.protocol === "https:" ? " Secure;" : ""} SameSite=Lax; Max-Age=31536000` });
+  return json({ ok: true }, 200, { "set-cookie": cookie(token, url) });
 }
 // essais limités par adresse, dont on ne garde qu'une empreinte
 async function limite(req, env, quoi, max) {
@@ -31,6 +32,7 @@ async function limite(req, env, quoi, max) {
 }
 async function ouvrir(req, env, url) {
   if (await limite(req, env, "ouvrir", NOUVEAUX_PAR_HEURE)) return non("trop_essais", 429);
+  await env.DB.prepare("DELETE FROM frigos WHERE cree<? AND id NOT IN (SELECT f FROM contenu)").bind(Date.now() - 7 * JOUR).run();
   const id = hasard(10), r = await env.DB.prepare("INSERT INTO frigos SELECT ?,? WHERE (SELECT COUNT(*) FROM frigos)<?").bind(id, Date.now(), FRIGOS_MAX).run();
   return r.meta.changes ? session(env, url, id) : non("complet", 403);
 }
@@ -47,6 +49,13 @@ async function lien(env, f) {
 async function connu(req, env) {
   const t = (req.headers.get("cookie") || "").match(/(?:^|;\s*)frigo=([0-9a-f]{64})/)?.[1];
   return t && await env.DB.prepare("SELECT f FROM acces WHERE token=? AND exp>?").bind(await sha(t), Date.now()).first("f");
+}
+// un appareil qui revient garde son frigo : la session repart pour un an
+async function prolonger(req, env, url, rep) {
+  const t = (req.headers.get("cookie") || "").match(/(?:^|;\s*)frigo=([0-9a-f]{64})/)[1];
+  const r = await env.DB.prepare("UPDATE acces SET exp=? WHERE token=? AND exp<?").bind(Date.now() + 365 * JOUR, await sha(t), Date.now() + 300 * JOUR).run();
+  if (r.meta.changes) rep.headers.set("set-cookie", cookie(t, url));
+  return rep;
 }
 async function etat(url, env, f) {
   const rev = await lis(env.DB, "rev:" + f) + 1;
@@ -67,9 +76,13 @@ async function doc(req, env, f, p) {
   return json({ ok: true });
 }
 async function ia(req, env, f) {
-  if (+(req.headers.get("content-length") || 0) > 6e6) return non("prompt_too_large", 413);
-  const { messages } = await corps(req), j = "ia:" + new Date().toISOString().slice(0, 10), k = j + ":" + f;
+  const brut = await req.text().catch(() => "");
+  if (brut.length > 6e6) return non("prompt_too_large", 413);
+  let messages; try { messages = JSON.parse(brut)?.messages; } catch {}
+  const j = "ia:" + new Date().toISOString().slice(0, 10), k = j + ":" + f;
   if (!Array.isArray(messages) || !messages.length || messages.length > 30) return non("invalid_request");
+  const texte = messages.flatMap(x => Array.isArray(x?.content) ? x.content.map(c => c?.text ?? "") : [x?.content ?? ""]).join("");
+  if (texte.length > 60000) return non("prompt_too_large", 413);
   if (await lis(env.DB, j) >= IA_TOTAL || await lis(env.DB, k) >= IA_FRIGO) return non("day_limit", 429);
   await env.DB.batch([plus(env.DB, j), plus(env.DB, k), env.DB.prepare("DELETE FROM meta WHERE k LIKE 'ia:%' AND k NOT LIKE ?").bind(j + "%")]);
   const part = c => c?.type === "image" ? { type: "image_url", image_url: { url: "data:image/jpeg;base64," + c.data } } : { type: "text", text: String(c?.text ?? "") };
@@ -94,7 +107,7 @@ export default {
       const f = await connu(req, env);
       if (p === "/api/ouvrir" && post) return f ? json({ ok: true }) : await ouvrir(req, env, url);
       if (!f) return non("login", 401);
-      if (p === "/api/etat" && req.method === "GET") return await etat(url, env, f);
+      if (p === "/api/etat" && req.method === "GET") return await prolonger(req, env, url, await etat(url, env, f));
       if (p.startsWith("/api/doc/")) return await doc(req, env, f, p.slice(9));
       if (p === "/api/ia" && post) return await ia(req, env, f);
       if (p === "/api/lien" && post) return await lien(env, f);
