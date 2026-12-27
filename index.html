@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffd24a">
+<title>Frigo Chef</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icone-192.png">
+<script>
+const FRIGO = "https://claude.ai/artifact/Hqrk9dCFhsrE8qG3U1vqBf";
+// Ouvert depuis l'icône installée : on va droit à Frigo Chef.
+if (matchMedia("(display-mode: standalone)").matches) location.replace(FRIGO);
+</script>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;box-sizing:border-box;background:#ffd24a;color:#23182b;font:18px/1.5 system-ui,sans-serif;text-align:center}
+img{width:160px;border-radius:36px}h1{margin:0;font-size:34px}p{margin:0;max-width:30ch}
+button{border:0;border-radius:16px;background:#c9301c;color:#fff;font:700 18px system-ui;padding:16px 28px}
+a{color:inherit}[hidden]{display:none}
+</style>
+</head>
+<body>
+<img src="icone-512.png" alt="">
+<h1>Frigo Chef</h1>
+<button id="b" hidden>Installer l'application</button>
+<p id="t">Menu ⋮ de Chrome, puis « Ajouter à l'écran d'accueil » et « Installer ».</p>
+<p><a href="https://claude.ai/artifact/Hqrk9dCFhsrE8qG3U1vqBf">Ouvrir sans installer</a></p>
+<script>
+let demande;
+const b = document.getElementById("b"), t = document.getElementById("t");
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); demande = e; b.hidden = false; t.hidden = true; });
+b.onclick = async () => { if (!demande) return; demande.prompt(); await demande.userChoice; demande = null; b.hidden = true; };
+addEventListener("appinstalled", () => { b.hidden = true; t.hidden = false; t.textContent = "C'est installé. Ouvrez Frigo Chef depuis votre écran d'accueil."; });
+</script>
+</body>
+</html>
