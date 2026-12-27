@@ -1,0 +1,13 @@
+{
+  "name": "frigo-chef",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "private": true
+}
